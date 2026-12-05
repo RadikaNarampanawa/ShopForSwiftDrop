@@ -4,6 +4,9 @@ import os
 import re
 import secrets
 import sqlite3
+from threading import Lock
+from time import monotonic
+from uuid import uuid4
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from hmac import compare_digest
@@ -20,6 +23,9 @@ CLIENT_SECRET = os.getenv("SWIFTDROP_CLIENT_SECRET")
 WEBHOOK_KEY = os.getenv("SHOP_WEBHOOK_KEY")
 LIVE = bool(CLIENT_ID and CLIENT_SECRET)
 ADMIN_PASSWORD = os.getenv("SHOP_ADMIN_PASSWORD")
+ORDER_REFRESH_SECONDS = 15
+order_snapshot_lock = Lock()
+order_snapshot = (0.0, "", {})
 
 def products(db, active_only=False):
     rows = db.execute("""
@@ -50,6 +56,55 @@ def swift_request(path, payload=None, token=None):
     request = Request(API + path, data=None if payload is None else json.dumps(payload).encode(), headers=headers)
     with urlopen(request, timeout=12) as response:
         return json.load(response)
+
+def swift_order_snapshot():
+    """Share one merchant order lookup across open customer tracking pages."""
+    global order_snapshot
+    deadline, fetched_at, statuses = order_snapshot
+    if monotonic() < deadline or not order_snapshot_lock.acquire(blocking=False):
+        return fetched_at, statuses
+    try:
+        fetched_at = timestamp()
+        auth = swift_request("/v1/merchant/auth/token", {
+            "clientId": CLIENT_ID, "clientSecret": CLIENT_SECRET,
+        })
+        orders = swift_request("/v1/merchant/orders", token=auth["accessToken"])
+        if not isinstance(orders, list):
+            raise ValueError("Expected an order list")
+        statuses = {
+            order["trackingNumber"]: order["status"]
+            for order in orders
+            if isinstance(order, dict) and isinstance(order.get("trackingNumber"), str)
+            and isinstance(order.get("status"), str) and order["status"]
+        }
+    except (HTTPError, URLError, TimeoutError, ValueError, KeyError, TypeError, OSError):
+        # Keep the locally recorded status during a SwiftDrop outage.
+        fetched_at, statuses = "", {}
+    finally:
+        order_snapshot = (monotonic() + ORDER_REFRESH_SECONDS, fetched_at, statuses)
+        order_snapshot_lock.release()
+    return fetched_at, statuses
+
+
+def sync_order_status(lookup, tracking):
+    if not LIVE or public_tracking(tracking) is None:
+        return
+    fetched_at, statuses = swift_order_snapshot()
+    status = statuses.get(tracking)
+    if not status:
+        return
+    with database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        changed = db.execute("""
+            UPDATE orders SET status = ? WHERE lookup = ? AND status != ?
+            AND NOT EXISTS (
+                SELECT 1 FROM updates WHERE tracking = ? AND received >= ?
+            )
+        """, (status, lookup, status, tracking, fetched_at)).rowcount
+        if changed:
+            db.execute("INSERT INTO updates VALUES (?, ?, ?, ?)",
+                       (str(uuid4()), tracking, status, timestamp()))
+
 
 def public_tracking(tracking):
     return None if tracking.startswith("pending:") else tracking
@@ -108,9 +163,16 @@ class Shop(BaseHTTPRequestHandler):
             lookup = self.path.rsplit("/", 1)[-1]
             with database() as db:
                 order = db.execute("SELECT reference, tracking, status, items, total FROM orders WHERE lookup = ?", (lookup,)).fetchone()
-                events = db.execute("SELECT status, received FROM updates WHERE tracking = (SELECT tracking FROM orders WHERE lookup = ?) ORDER BY rowid DESC", (lookup,)).fetchall()
             if order:
-                return self.respond(200, {"reference": order[0], "tracking": public_tracking(order[1]), "status": order[2], "items": json.loads(order[3]), "total": order[4], "events": events})
+                sync_order_status(lookup, order[1])
+                with database() as db:
+                    status = db.execute("SELECT status FROM orders WHERE lookup = ?", (lookup,)).fetchone()[0]
+                    events = db.execute("""
+                        SELECT status, received FROM updates WHERE tracking = ? ORDER BY rowid DESC
+                    """, (order[1],)).fetchall()
+                return self.respond(200, {"reference": order[0], "tracking": public_tracking(order[1]),
+                                          "status": status, "items": json.loads(order[3]),
+                                          "total": order[4], "events": events})
         self.respond(404, {"error": "Page or order not found."})
 
     def do_POST(self):
