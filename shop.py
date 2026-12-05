@@ -23,6 +23,12 @@ CLIENT_SECRET = os.getenv("SWIFTDROP_CLIENT_SECRET")
 WEBHOOK_KEY = os.getenv("SHOP_WEBHOOK_KEY")
 LIVE = bool(CLIENT_ID and CLIENT_SECRET)
 ADMIN_PASSWORD = os.getenv("SHOP_ADMIN_PASSWORD")
+try:
+    DELIVERY_FEE = int(os.getenv("SHOP_DELIVERY_FEE_LKR", "400"))
+    if not 0 <= DELIVERY_FEE <= 1000000:
+        raise ValueError()
+except ValueError:
+    raise SystemExit("SHOP_DELIVERY_FEE_LKR must be a whole number from 0 to 1000000.")
 ORDER_REFRESH_SECONDS = 15
 order_snapshot_lock = Lock()
 order_snapshot = (0.0, "", {})
@@ -143,7 +149,7 @@ class Shop(BaseHTTPRequestHandler):
             return self.respond(200, (ROOT / "index.html").read_bytes(), "text/html; charset=utf-8")
         if self.path == "/api/catalog":
             with database() as db:
-                return self.respond(200, {"products": products(db, active_only=True), "live": LIVE})
+                return self.respond(200, {"products": products(db, active_only=True), "live": LIVE, "deliveryFee": DELIVERY_FEE})
         if self.path in ("/admin", "/api/admin"):
             if not self.admin_allowed():
                 return
@@ -162,7 +168,7 @@ class Shop(BaseHTTPRequestHandler):
         if re.fullmatch(r"/api/orders/[\w-]{20,60}", self.path):
             lookup = self.path.rsplit("/", 1)[-1]
             with database() as db:
-                order = db.execute("SELECT reference, tracking, status, items, total FROM orders WHERE lookup = ?", (lookup,)).fetchone()
+                order = db.execute("SELECT reference, tracking, status, items, total, delivery_fee FROM orders WHERE lookup = ?", (lookup,)).fetchone()
             if order:
                 sync_order_status(lookup, order[1])
                 with database() as db:
@@ -172,7 +178,7 @@ class Shop(BaseHTTPRequestHandler):
                     """, (order[1],)).fetchall()
                 return self.respond(200, {"reference": order[0], "tracking": public_tracking(order[1]),
                                           "status": status, "items": json.loads(order[3]),
-                                          "total": order[4], "events": events})
+                                          "total": order[4], "deliveryFee": order[5], "events": events})
         self.respond(404, {"error": "Page or order not found."})
 
     def do_POST(self):
@@ -266,6 +272,8 @@ class Shop(BaseHTTPRequestHandler):
             return self.respond(400, {"error": "Choose 1 to 10 units of each item, up to 25 different products."})
         if not LIVE:
             return self.respond(503, {"error": "Online ordering is temporarily unavailable."})
+        if type(data.get("deliveryFee")) is not int or data["deliveryFee"] != DELIVERY_FEE:
+            return self.respond(409, {"error": "Refresh the shop to review the current delivery fee before placing your order."})
         reference = "PL-" + secrets.token_hex(6).upper()
         with database() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -277,10 +285,11 @@ class Shop(BaseHTTPRequestHandler):
                 return self.respond(409, {"error": "An item is unavailable or has insufficient stock. Refresh the catalog and update your cart."})
             items = [{"sku": sku, "name": available[sku]["name"], "quantity": qty, "price": available[sku]["price"]}
                      for sku, qty in cart.items()]
-            total = sum(line["price"] * line["quantity"] for line in items)
+            total = sum(line["price"] * line["quantity"] for line in items) + DELIVERY_FEE
             grams = sum(available[sku]["grams"] * qty for sku, qty in cart.items())
-            db.execute("INSERT INTO orders VALUES (?, ?, ?, ?, ?, ?)",
-                       (lookup, reference, "pending:" + lookup, "Submitting order", json.dumps(items), total))
+            db.execute("""INSERT INTO orders
+                (lookup, reference, tracking, status, items, total, delivery_fee) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (lookup, reference, "pending:" + lookup, "Submitting order", json.dumps(items), total, DELIVERY_FEE))
             db.execute("INSERT INTO order_details VALUES (?, ?, ?, ?, ?, ?)",
                        (lookup, name, email, phone, address, timestamp()))
             for sku, qty in cart.items():
@@ -351,6 +360,10 @@ if __name__ == "__main__":
         raise SystemExit("Set both SwiftDrop credentials or leave both unset to browse the catalog.")
     with database() as db:
         db.executescript((ROOT / "schema.sql").read_text())
+        db.execute("BEGIN IMMEDIATE")
+        columns = {row[1] for row in db.execute("PRAGMA table_info(orders)")}
+        if "delivery_fee" not in columns:
+            db.execute("ALTER TABLE orders ADD COLUMN delivery_fee INTEGER NOT NULL DEFAULT 0")
         db.execute("UPDATE orders SET status = 'Awaiting confirmation' WHERE status = 'Submitting order'")
     address = (os.getenv("SHOP_HOST", "127.0.0.1"), int(os.getenv("SHOP_PORT", "8090")))
     with ThreadingHTTPServer(address, Shop) as server:

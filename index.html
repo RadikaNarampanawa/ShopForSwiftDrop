@@ -11,22 +11,52 @@ h2{font-size:28px;margin:0 0 14px}.grid{display:grid;grid-template-columns:repea
 .art{height:172px;display:grid;place-items:center}.art.book{background:#e4d7bf}.art.pens{background:#dadfd1}.art.planner{background:#ece1e0}.object{display:block;width:84px;height:113px;position:relative;transform:rotate(-12deg);border-radius:4px 8px 8px 4px;box-shadow:8px 14px 18px #352e2c40}.object.book{background:linear-gradient(90deg,#293f32 9%,#436c50 10%,#31513d 96%,#e5d4aa 97%);border-bottom:3px solid #d2c19d}.object.book:after{content:"PAPERLANE";position:absolute;inset:22px 4px auto 12px;text-align:center;color:#f0dfb5;font:9px Georgia;letter-spacing:1px;border:1px solid #d0b886;padding:9px 0}.object.pens{background:repeating-linear-gradient(90deg,#495852 0 11%,#9c714f 11% 15%,#e4dcca 15% 20%);width:64px;height:101px;transform:rotate(20deg);border-top:10px solid #a29882}.object.planner{background:repeating-linear-gradient(#fff5ee 0 13px,#d0bbb1 13px 14px);border-top:10px dotted #725d51;width:116px;height:79px;transform:rotate(-9deg)}
 label{display:block;margin:10px 0}input,textarea{width:100%;padding:9px;font:inherit;border:1px solid #aeb9ad;border-radius:5px;background:white}textarea{min-height:74px}.checkout{display:grid;grid-template-columns:1fr 1fr;gap:24px}.cart-line{padding:10px 0;border-bottom:1px solid var(--line)}.cart-line input{width:65px}.error{color:#8c281c}.muted{color:var(--muted)}footer{border-top:1px solid var(--line);padding:22px 0;margin-top:30px}section[hidden]{display:none}.status{display:inline-block;padding:4px 12px;border-radius:24px;background:#dce8dc;color:var(--green);font-weight:bold}.updates{padding-left:22px}.updates li{margin:7px 0}@media(max-width:710px){.grid,.checkout{grid-template-columns:1fr}.hero{grid-template-columns:1fr}.scene{display:none}.nav aside{gap:8px}.brand{font-size:23px}}
 </style></head>
-<body><header><div class="wrap nav"><a class="brand" href="/">Paperlane</a><aside><a href="#order" id="orderLink" hidden>My order</a><a class="button quiet" href="#cart" id="cartLink">Cart (0)</a></aside></div></header>
+<body><header><div class="wrap nav"><a class="brand" href="/">Paperlane</a><aside><a href="#order" id="orderLink" hidden>My orders</a><a class="button quiet" href="#cart" id="cartLink">Cart (0)</a></aside></div></header>
 <main class="wrap">
 <section id="store"><div class="hero"><div><h1>Good things start on paper.</h1><p>Notebooks, planners and writing tools for everyday work. Delivered by SwiftDrop.</p><a class="button" href="#products">Shop stationery</a></div><div class="scene" aria-hidden="true"><span class="object book"></span></div></div>
 <h2 id="products">Shop stationery</h2><p id="availability" class="error" role="status" hidden></p><div class="grid" id="catalog"></div></section>
-<section id="cart" hidden><div class="checkout"><div class="panel"><h2>Your cart</h2><div id="items"></div><p><strong id="total"></strong></p><a href="#products">Continue shopping</a></div>
+<section id="cart" hidden><div class="checkout"><div class="panel"><h2>Your cart</h2><div id="items"></div><p id="subtotal"></p><p id="deliveryFee"></p><p><strong id="total"></strong></p><a href="#products">Continue shopping</a></div>
 <form id="checkout" class="panel"><h2>Delivery details</h2><label>Full name<input name="name" autocomplete="name" maxlength="120" required></label><label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label><label>Mobile number <small>(optional)</small><input name="phone" type="tel" autocomplete="tel" maxlength="40"></label><label>Delivery address<textarea name="address" autocomplete="street-address" maxlength="500" required></textarea></label><p>Payment by cash on delivery.</p><p id="checkoutError" class="error" role="alert"></p><button id="submit" type="submit" disabled>Place order</button></form></div></section>
-<section id="order" hidden><div class="panel"><h2>Your order</h2><p id="orderError" class="error" role="alert"></p><p><strong id="reference"></strong> <span id="status" class="status" aria-live="polite"></span></p><p id="tracking"></p><p id="receipt"></p><h2>Delivery updates</h2><p id="waiting" class="muted"></p><ol id="updates" class="updates"></ol><a href="#products">Back to shop</a></div></section>
+<section id="orders" hidden><div class="panel"><h2>My orders</h2><p id="ordersMessage" class="muted" role="status"></p><ul id="orderList" class="updates"></ul><a href="#products">Back to shop</a></div></section>
+<section id="order" hidden><div class="panel"><h2>Your order</h2><p id="orderError" class="error" role="alert"></p><p><strong id="reference"></strong> <span id="status" class="status" aria-live="polite"></span></p><p id="tracking"></p><p id="receipt"></p><h2>Delivery updates</h2><p id="waiting" class="muted"></p><ol id="updates" class="updates"></ol><a href="#order" id="backToOrders">Back to my orders</a> · <a href="#products">Back to shop</a></div></section>
 </main><footer><div class="wrap">Paperlane Stationery · Delivery by SwiftDrop</div></footer>
 <script>
 const el = id => document.getElementById(id);
 const money = amount => 'LKR ' + amount.toLocaleString('en-LK');
 const pretty = status => status.replaceAll('_', ' ').toLowerCase().replace(/^./, c => c.toUpperCase());
 const cart = JSON.parse(localStorage.getItem('paperlaneCart') || '{}');
-let products = {}, live = false, submitting = false, activeLookup = '', refresh;
+let products = {}, live = false, deliveryFee = null, submitting = false, activeLookup = '', refresh;
 let checkoutKey = sessionStorage.getItem('paperlaneCheckoutKey');
-const lastOrder = () => localStorage.getItem('paperlaneOrder');
+const validLookup = value => typeof value === 'string' && /^[\w-]{20,60}$/.test(value);
+function savedOrders() {
+  let orders;
+  try { orders = JSON.parse(localStorage.getItem('paperlaneOrders') || '[]'); }
+  catch { orders = []; }
+  const previous = localStorage.getItem('paperlaneOrder');
+  return [...new Set([...(Array.isArray(orders) ? orders : []), previous].filter(validLookup))];
+}
+function rememberOrder(lookup) {
+  localStorage.setItem('paperlaneOrders', JSON.stringify([lookup, ...savedOrders().filter(key => key !== lookup)]));
+  localStorage.removeItem('paperlaneOrder');
+}
+function showOrders() {
+  const orders = savedOrders();
+  el('ordersMessage').textContent = orders.length ? 'Orders saved on this browser.' : 'No orders are saved on this browser.';
+  el('orderList').replaceChildren();
+  orders.forEach((lookup, index) => {
+    const row = document.createElement('li');
+    const link = document.createElement('a');
+    link.href = '#order/' + lookup;
+    link.textContent = 'View order ' + (orders.length - index);
+    row.append(link);
+    el('orderList').append(row);
+    api('/api/orders/' + encodeURIComponent(lookup)).then(order => {
+      link.textContent = order.reference + ' · ' + pretty(order.status);
+    }).catch(() => {
+      link.textContent += ' · Details unavailable';
+    });
+  });
+}
 function drawCart() {
   el('items').replaceChildren();
   let count = 0, total = 0;
@@ -49,9 +79,11 @@ function drawCart() {
     line.append(name, input, remove); el('items').append(line);
   }
   if (!count) el('items').textContent = 'Your cart is empty.';
-  el('total').textContent = 'Total · ' + money(total);
+  el('subtotal').textContent = count ? 'Subtotal · ' + money(total) : '';
+  el('deliveryFee').textContent = count && deliveryFee !== null ? 'Delivery · ' + money(deliveryFee) : '';
+  el('total').textContent = count && deliveryFee !== null ? 'Total · ' + money(total + deliveryFee) : '';
   el('cartLink').textContent = 'Cart (' + count + ')';
-  el('submit').disabled = !count || !live || submitting;
+  el('submit').disabled = !count || !live || deliveryFee === null || submitting;
 }
 function saveCart() { localStorage.setItem('paperlaneCart', JSON.stringify(cart)); drawCart(); }
 async function api(path, options) {
@@ -68,7 +100,9 @@ async function showOrder(lookup) {
     el('reference').textContent = order.reference;
     el('status').textContent = pretty(order.status);
     el('tracking').textContent = order.tracking ? 'SwiftDrop tracking number · ' + order.tracking : 'A tracking number will appear once SwiftDrop confirms your order.';
-    el('receipt').textContent = order.items.map(item => item.quantity + ' × ' + item.name).join(', ') + ' · ' + money(order.total) + ' cash on delivery';
+    const fee = order.deliveryFee || 0;
+    el('receipt').textContent = order.items.map(item => item.quantity + ' × ' + item.name).join(', ') +
+      (fee ? ' · ' + money(fee) + ' delivery' : '') + ' · ' + money(order.total) + ' cash on delivery';
     el('waiting').textContent = order.events.length ? '' : 'Updates will appear here after the shop books your delivery.';
     el('updates').replaceChildren(...order.events.map(([status, received]) => {
       const li = document.createElement('li');
@@ -80,9 +114,14 @@ async function showOrder(lookup) {
 function route() {
   const hash = location.hash;
   clearInterval(refresh);
-  activeLookup = hash.startsWith('#order/') ? hash.slice(7) : hash === '#order' ? lastOrder() || '' : '';
-  el('orderLink').hidden = !lastOrder();
-  el('store').hidden = hash === '#cart' || !!activeLookup;
+  const lookupFromLink = hash.startsWith('#order/') ? hash.slice(7) : '';
+  activeLookup = validLookup(lookupFromLink) ? lookupFromLink : '';
+  const ordersView = hash === '#order';
+  el('orderLink').hidden = !savedOrders().length;
+  el('backToOrders').hidden = !savedOrders().length;
+  el('store').hidden = hash === '#cart' || ordersView || !!activeLookup;
+  el('orders').hidden = !ordersView;
+  if (ordersView) showOrders();
   el('cart').hidden = hash !== '#cart';
   el('order').hidden = !activeLookup;
   if (activeLookup) {
@@ -103,10 +142,10 @@ el('checkout').onsubmit = async event => {
     checkoutKey ||= crypto.randomUUID();
     sessionStorage.setItem('paperlaneCheckoutKey', checkoutKey);
     const order = await api('/api/checkout', {method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({...Object.fromEntries(new FormData(event.target)), cart, checkoutKey})});
+      body:JSON.stringify({...Object.fromEntries(new FormData(event.target)), cart, checkoutKey, deliveryFee})});
     Object.keys(cart).forEach(id => delete cart[id]); saveCart(); event.target.reset();
     sessionStorage.removeItem('paperlaneCheckoutKey'); checkoutKey = null;
-    localStorage.setItem('paperlaneOrder', order.lookup);
+    rememberOrder(order.lookup);
     location.hash = 'order/' + order.lookup;
   } catch (error) { el('checkoutError').textContent = error.message; }
   finally { submitting = false; drawCart(); }
@@ -114,6 +153,7 @@ el('checkout').onsubmit = async event => {
 route();
 api('/api/catalog').then(data => {
   ({products, live} = data);
+  deliveryFee = Number.isInteger(data.deliveryFee) ? data.deliveryFee : null;
   el('availability').hidden = live;
   el('availability').textContent = 'Online ordering is temporarily unavailable.';
   for (const [id, product] of Object.entries(products)) {
