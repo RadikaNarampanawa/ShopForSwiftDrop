@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paperlane Stationery</title>
+<style>
+:root{--ink:#222d24;--green:#214a37;--light:#f8f6ef;--line:#dfdfd2;--muted:#546457}*{box-sizing:border-box}
+body{margin:0;background:var(--light);color:var(--ink);font:16px/1.55 system-ui,sans-serif}header,footer{border-bottom:1px solid var(--line)}
+.wrap{width:min(1120px,92%);margin:auto}.nav{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 0}.brand,h1,h2{font-family:Georgia,serif}.brand{font-weight:bold;font-size:29px;color:var(--ink);text-decoration:none}.nav aside{display:flex;align-items:center;gap:16px}
+a{color:var(--green)}button,.button{font:inherit;font-weight:650;cursor:pointer;border:1px solid var(--green);background:var(--green);color:white;border-radius:7px;padding:9px 15px;text-decoration:none;display:inline-block}button:disabled{opacity:.55;cursor:default}.quiet{background:transparent;color:var(--green)}
+.hero{background:#dde6d7;padding:clamp(30px,6vw,76px);margin:28px 0 36px;border-radius:18px;display:grid;grid-template-columns:1.35fr 1fr;align-items:center;gap:22px}.hero h1{font-size:clamp(37px,6vw,74px);line-height:1.02;margin:0;letter-spacing:-.045em;max-width:620px}.hero p{max-width:330px;color:var(--muted);margin:20px 0}.scene{height:215px;position:relative;background:radial-gradient(ellipse,#f2efcf,transparent 66%);display:grid;place-items:center}.scene .object{transform:rotate(-14deg) scale(1.5)}
+h2{font-size:28px;margin:0 0 14px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:0 0 40px}.card,.panel{border:1px solid var(--line);border-radius:13px;background:#fffdf8;overflow:hidden}.panel{padding:24px;margin:20px 0}.product{padding:15px 17px 18px}.product h3{margin:4px 0 12px;font-size:18px}.type{font-size:11px;letter-spacing:.13em;color:var(--muted)}.row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.art{height:172px;display:grid;place-items:center}.art.book{background:#e4d7bf}.art.pens{background:#dadfd1}.art.planner{background:#ece1e0}.object{display:block;width:84px;height:113px;position:relative;transform:rotate(-12deg);border-radius:4px 8px 8px 4px;box-shadow:8px 14px 18px #352e2c40}.object.book{background:linear-gradient(90deg,#293f32 9%,#436c50 10%,#31513d 96%,#e5d4aa 97%);border-bottom:3px solid #d2c19d}.object.book:after{content:"PAPERLANE";position:absolute;inset:22px 4px auto 12px;text-align:center;color:#f0dfb5;font:9px Georgia;letter-spacing:1px;border:1px solid #d0b886;padding:9px 0}.object.pens{background:repeating-linear-gradient(90deg,#495852 0 11%,#9c714f 11% 15%,#e4dcca 15% 20%);width:64px;height:101px;transform:rotate(20deg);border-top:10px solid #a29882}.object.planner{background:repeating-linear-gradient(#fff5ee 0 13px,#d0bbb1 13px 14px);border-top:10px dotted #725d51;width:116px;height:79px;transform:rotate(-9deg)}
+label{display:block;margin:10px 0}input,textarea{width:100%;padding:9px;font:inherit;border:1px solid #aeb9ad;border-radius:5px;background:white}textarea{min-height:74px}.checkout{display:grid;grid-template-columns:1fr 1fr;gap:24px}.cart-line{padding:10px 0;border-bottom:1px solid var(--line)}.cart-line input{width:65px}.error{color:#8c281c}.muted{color:var(--muted)}footer{border-top:1px solid var(--line);padding:22px 0;margin-top:30px}section[hidden]{display:none}.status{display:inline-block;padding:4px 12px;border-radius:24px;background:#dce8dc;color:var(--green);font-weight:bold}.updates{padding-left:22px}.updates li{margin:7px 0}@media(max-width:710px){.grid,.checkout{grid-template-columns:1fr}.hero{grid-template-columns:1fr}.scene{display:none}.nav aside{gap:8px}.brand{font-size:23px}}
+</style></head>
+<body><header><div class="wrap nav"><a class="brand" href="/">Paperlane</a><aside><a href="#order" id="orderLink" hidden>My order</a><a class="button quiet" href="#cart" id="cartLink">Cart (0)</a></aside></div></header>
+<main class="wrap">
+<section id="store"><div class="hero"><div><h1>Good things start on paper.</h1><p>Notebooks, planners and writing tools for everyday work. Delivered by SwiftDrop.</p><a class="button" href="#products">Shop stationery</a></div><div class="scene" aria-hidden="true"><span class="object book"></span></div></div>
+<h2 id="products">Shop stationery</h2><p id="availability" class="error" role="status" hidden></p><div class="grid" id="catalog"></div></section>
+<section id="cart" hidden><div class="checkout"><div class="panel"><h2>Your cart</h2><div id="items"></div><p><strong id="total"></strong></p><a href="#products">Continue shopping</a></div>
+<form id="checkout" class="panel"><h2>Delivery details</h2><label>Full name<input name="name" autocomplete="name" maxlength="120" required></label><label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label><label>Mobile number <small>(optional)</small><input name="phone" type="tel" autocomplete="tel" maxlength="40"></label><label>Delivery address<textarea name="address" autocomplete="street-address" maxlength="500" required></textarea></label><p>Payment by cash on delivery.</p><p id="checkoutError" class="error" role="alert"></p><button id="submit" type="submit" disabled>Place order</button></form></div></section>
+<section id="order" hidden><div class="panel"><h2>Your order</h2><p id="orderError" class="error" role="alert"></p><p><strong id="reference"></strong> <span id="status" class="status" aria-live="polite"></span></p><p id="tracking"></p><p id="receipt"></p><h2>Delivery updates</h2><p id="waiting" class="muted"></p><ol id="updates" class="updates"></ol><a href="#products">Back to shop</a></div></section>
+</main><footer><div class="wrap">Paperlane Stationery · Delivery by SwiftDrop</div></footer>
+<script>
+const el = id => document.getElementById(id);
+const money = amount => 'LKR ' + amount.toLocaleString('en-LK');
+const pretty = status => status.replaceAll('_', ' ').toLowerCase().replace(/^./, c => c.toUpperCase());
+const cart = JSON.parse(localStorage.getItem('paperlaneCart') || '{}');
+let products = {}, live = false, submitting = false, activeLookup = '', refresh;
+let checkoutKey = sessionStorage.getItem('paperlaneCheckoutKey');
+const lastOrder = () => localStorage.getItem('paperlaneOrder');
+function drawCart() {
+  el('items').replaceChildren();
+  let count = 0, total = 0;
+  for (const [id, quantity] of Object.entries(cart)) {
+    const product = products[id];
+    if (!product || !Number.isInteger(quantity) || quantity < 1 || quantity > 10) continue;
+    count += quantity;
+    total += product.price * quantity;
+    const line = document.createElement('div');
+    line.className = 'cart-line row';
+    const name = document.createElement('span');
+    name.textContent = product.name + ' · ' + money(product.price * quantity);
+    const input = document.createElement('input');
+    input.type = 'number'; input.min = 0; input.max = Math.min(10, product.stock); input.value = quantity;
+    input.setAttribute('aria-label', 'Quantity for ' + product.name + ' (0 removes item)');
+    input.onchange = () => { const qty = Math.min(10, product.stock, Math.max(0, Math.floor(Number(input.value)))); if (qty) cart[id] = qty; else delete cart[id]; saveCart(); };
+    const remove = document.createElement('button');
+    remove.type = 'button'; remove.className = 'quiet'; remove.textContent = 'Remove';
+    remove.onclick = () => { delete cart[id]; saveCart(); };
+    line.append(name, input, remove); el('items').append(line);
+  }
+  if (!count) el('items').textContent = 'Your cart is empty.';
+  el('total').textContent = 'Total · ' + money(total);
+  el('cartLink').textContent = 'Cart (' + count + ')';
+  el('submit').disabled = !count || !live || submitting;
+}
+function saveCart() { localStorage.setItem('paperlaneCart', JSON.stringify(cart)); drawCart(); }
+async function api(path, options) {
+  const response = await fetch(path, options);
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error || 'Something went wrong.');
+  return result;
+}
+async function showOrder(lookup) {
+  try {
+    const order = await api('/api/orders/' + encodeURIComponent(lookup));
+    if (activeLookup !== lookup) return;
+    el('orderError').textContent = '';
+    el('reference').textContent = order.reference;
+    el('status').textContent = pretty(order.status);
+    el('tracking').textContent = order.tracking ? 'SwiftDrop tracking number · ' + order.tracking : 'A tracking number will appear once SwiftDrop confirms your order.';
+    el('receipt').textContent = order.items.map(item => item.quantity + ' × ' + item.name).join(', ') + ' · ' + money(order.total) + ' cash on delivery';
+    el('waiting').textContent = order.events.length ? '' : 'Updates will appear here after the shop books your delivery.';
+    el('updates').replaceChildren(...order.events.map(([status, received]) => {
+      const li = document.createElement('li');
+      li.textContent = pretty(status) + ' · ' + new Date(received).toLocaleString();
+      return li;
+    }));
+  } catch (error) { if (activeLookup === lookup) el('orderError').textContent = error.message; }
+}
+function route() {
+  const hash = location.hash;
+  clearInterval(refresh);
+  activeLookup = hash.startsWith('#order/') ? hash.slice(7) : hash === '#order' ? lastOrder() || '' : '';
+  el('orderLink').hidden = !lastOrder();
+  el('store').hidden = hash === '#cart' || !!activeLookup;
+  el('cart').hidden = hash !== '#cart';
+  el('order').hidden = !activeLookup;
+  if (activeLookup) {
+    el('reference').textContent = ''; el('status').textContent = ''; el('tracking').textContent = ''; el('receipt').textContent = '';
+    el('updates').replaceChildren(); el('waiting').textContent = ''; el('orderError').textContent = '';
+    const lookup = activeLookup;
+    showOrder(lookup);
+    refresh = setInterval(() => showOrder(lookup), 5000);
+  }
+}
+window.addEventListener('hashchange', route);
+el('checkout').onsubmit = async event => {
+  event.preventDefault();
+  if (submitting) return;
+  submitting = true; drawCart();
+  el('checkoutError').textContent = '';
+  try {
+    checkoutKey ||= crypto.randomUUID();
+    sessionStorage.setItem('paperlaneCheckoutKey', checkoutKey);
+    const order = await api('/api/checkout', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({...Object.fromEntries(new FormData(event.target)), cart, checkoutKey})});
+    Object.keys(cart).forEach(id => delete cart[id]); saveCart(); event.target.reset();
+    sessionStorage.removeItem('paperlaneCheckoutKey'); checkoutKey = null;
+    localStorage.setItem('paperlaneOrder', order.lookup);
+    location.hash = 'order/' + order.lookup;
+  } catch (error) { el('checkoutError').textContent = error.message; }
+  finally { submitting = false; drawCart(); }
+};
+route();
+api('/api/catalog').then(data => {
+  ({products, live} = data);
+  el('availability').hidden = live;
+  el('availability').textContent = 'Online ordering is temporarily unavailable.';
+  for (const [id, product] of Object.entries(products)) {
+    const card = document.createElement('article'); card.className = 'card';
+    // Catalog values are supplied by the shop server.
+    card.innerHTML = '<div class="art ' + product.art + '" aria-hidden="true"><span class="object ' + product.art +
+      '"></span></div><div class="product"><span class="type"></span><h3></h3><div class="row"><strong></strong><button type="button">Add to cart</button></div></div>';
+    card.querySelector('.type').textContent = product.type;
+    card.querySelector('h3').textContent = product.name;
+    card.querySelector('strong').textContent = money(product.price);
+    const button = card.querySelector('button');
+    button.disabled = !product.stock;
+    if (!product.stock) button.textContent = 'Out of stock';
+    button.onclick = () => { cart[id] = Math.min(10, product.stock, (cart[id] || 0) + 1); saveCart(); button.textContent = 'Added'; setTimeout(() => button.textContent = 'Add to cart', 850); };
+    el('catalog').append(card);
+  }
+  drawCart();
+}).catch(() => { el('availability').hidden = false; el('availability').textContent = 'The catalog could not load. Please refresh.'; });
+</script></body></html>

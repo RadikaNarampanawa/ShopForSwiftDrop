@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Paperlane merchant dashboard</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f8f6ef;color:#222d24;font:16px/1.5 system-ui,sans-serif}header,main{width:min(1160px,92%);margin:auto}header{display:flex;justify-content:space-between;align-items:center;padding:20px 0}header strong,h1,h2{font-family:Georgia,serif}header strong{font-size:25px}a{color:#214a37}h1{font-size:40px;margin:.3em 0}h2{margin-top:0}.panel{background:#fffdf8;padding:20px;border:1px solid #dfdfd2;border-radius:12px;margin:16px 0}.layout{display:grid;grid-template-columns:1.2fr 1fr;gap:18px}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%}td,th{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid #dfdfd2}button,input,select{font:inherit}button{background:#214a37;color:#fff;border:1px solid #214a37;border-radius:5px;padding:6px 10px;cursor:pointer}.secondary{color:#214a37;background:#fffdf8}label{display:block;margin-bottom:8px}input:not([type=checkbox]),select{display:block;width:100%;border:1px solid #aeb9ad;border-radius:5px;padding:5px 8px}.fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}.error{color:#8c281c}#feedback:empty{display:none}td p{margin:.2em 0}small{color:#546457}@media(max-width:860px){.layout{grid-template-columns:1fr}}
+</style></head>
+<body><header><strong>Paperlane</strong><a href="/">Open storefront</a></header>
+<main><h1>Merchant dashboard</h1><p id="feedback" role="status"></p>
+<div class="layout">
+<section class="panel"><h2>Products</h2><div class="table-wrap"><table><thead><tr><th scope="col">Product</th><th scope="col">Price</th><th scope="col">Stock</th><th scope="col">Action</th></tr></thead><tbody id="products"></tbody></table></div></section>
+<section class="panel"><h2 id="formTitle">Add product</h2>
+<form id="productForm">
+<div class="fields"><label>SKU<input name="sku" maxlength="30" pattern="[a-z0-9][a-z0-9\-]{0,29}" required></label><label>Name<input name="name" maxlength="100" required></label>
+<label>Category<input name="category" maxlength="50" required></label><label>Price (LKR)<input name="price" type="number" min="1" max="1000000" required></label>
+<label>Weight (g)<input name="grams" type="number" min="1" max="30000" required></label><label>Stock<input name="stock" type="number" min="0" max="1000000" required></label>
+<label>Product illustration<select name="art"><option value="book">Notebook</option><option value="pens">Pens</option><option value="planner">Planner</option></select></label></div>
+<label><input name="active" type="checkbox" checked> Show in storefront</label>
+<button type="submit">Save product</button> <button type="button" class="secondary" id="newProduct">New product</button>
+</form></section></div>
+<section class="panel"><h2>Recent orders</h2><p>Use the Paperlane reference to find the order and book delivery in the SwiftDrop Merchant Portal.</p><button class="secondary" id="reload">Refresh orders and stock</button>
+<div class="table-wrap"><table><thead><tr><th scope="col">Order</th><th scope="col">Customer</th><th scope="col">Items</th><th scope="col">Delivery</th></tr></thead><tbody id="orders"></tbody></table></div></section></main>
+<script>
+const el = id => document.getElementById(id);
+const form = el('productForm');
+let originalStock = null;
+function setFeedback(message, error = false) {
+  el('feedback').textContent = message;
+  el('feedback').className = error ? 'error' : '';
+}
+async function api(path, options) {
+  const response = await fetch(path, options);
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error);
+  return result;
+}
+function edit(sku, product) {
+  form.reset();
+  originalStock = product ? product.stock : null;
+  form.elements.sku.readOnly = Boolean(product);
+  el('formTitle').textContent = product ? 'Edit product' : 'Add product';
+  if (!product) return;
+  for (const [name, value] of Object.entries({...product, sku, category: product.type})) {
+    if (form.elements[name] && name !== 'active') form.elements[name].value = value;
+  }
+  form.elements.active.checked = product.active;
+  form.elements.name.focus();
+}
+function cell(row, lines) {
+  const td = row.insertCell();
+  for (const line of lines.filter(Boolean)) {
+    const p = document.createElement('p'); p.textContent = line; td.append(p);
+  }
+  return td;
+}
+const money = price => 'LKR ' + price.toLocaleString('en-LK');
+async function refresh() {
+  try {
+    const data = await api('/api/admin');
+    el('products').replaceChildren();
+    for (const [sku, product] of Object.entries(data.products)) {
+      const row = el('products').insertRow();
+      cell(row, [product.name, product.active ? sku : sku + ' · Hidden']);
+      cell(row, [money(product.price)]); cell(row, [String(product.stock)]);
+      const button = document.createElement('button');
+      button.textContent = 'Edit'; button.className = 'secondary'; button.onclick = () => edit(sku, product);
+      row.insertCell().append(button);
+    }
+    el('orders').replaceChildren();
+    for (const order of data.orders) {
+      const row = el('orders').insertRow();
+      cell(row, [order.reference, order.created ? new Date(order.created).toLocaleString() : '', money(order.total)]);
+      cell(row, [order.name, order.email, order.phone, order.address]);
+      cell(row, order.items.map(item => item.quantity + ' × ' + item.name));
+      const delivery = cell(row, [order.status, order.tracking]);
+      if (order.status === 'Awaiting confirmation') {
+        const button = document.createElement('button');
+        button.textContent = 'Check SwiftDrop';
+        button.onclick = async () => {
+          button.disabled = true;
+          try {
+            await api('/api/admin/reconcile', {method:'POST', headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({reference: order.reference})});
+            setFeedback('Order confirmed.'); await refresh();
+          } catch (error) { setFeedback(error.message, true); }
+          finally { button.disabled = false; }
+        };
+        delivery.append(button);
+      }
+    }
+    if (!data.orders.length) el('orders').insertRow().insertCell().textContent = 'No orders yet.';
+  } catch (error) { setFeedback(error.message, true); }
+}
+el('reload').onclick = () => { setFeedback(''); refresh(); };
+el('newProduct').onclick = () => edit();
+form.onsubmit = async event => {
+  event.preventDefault();
+  const submit = form.querySelector('[type=submit]');
+  submit.disabled = true;
+  try {
+    const data = Object.fromEntries(new FormData(form));
+    for (const key of ['price', 'grams', 'stock']) data[key] = Number(data[key]);
+    data.active = form.elements.active.checked;
+    data.originalStock = originalStock;
+    await api('/api/admin/products', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
+    edit();
+    setFeedback('Product saved.');
+    await refresh();
+  } catch (error) { setFeedback(error.message, true); }
+  finally { submit.disabled = false; }
+};
+refresh();
+</script></body></html>
